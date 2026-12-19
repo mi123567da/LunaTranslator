@@ -1,6 +1,6 @@
 from textio.textsource.textsourcebase import basetext
 from myutils.wrapper import threader
-import json, time, os, gobject, NativeUtils, uuid
+import json, time, os, gobject, NativeUtils, uuid, re
 from myutils.config import globalconfig
 from gui.usefulwidget import request_for_something
 
@@ -110,35 +110,65 @@ class parsesrt:
 
 
 class parsevtt:
+    _timestamp = r"(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}"
+    _timing = re.compile(
+        rf"^[ \t]*{_timestamp}[ \t]+-->[ \t]+{_timestamp}(?:[ \t\r\n]|$)"
+    )
+
     def __del__(self):
+        if self.file is None:
+            return
         with open(
             os.path.join(
                 os.path.dirname(self.file), "luna_" + os.path.basename(self.file)
             ),
             "w",
             encoding="utf8",
+            newline="",
         ) as ff:
-            ff.write("\n".join(self.header + self.blocks))
+            ff.writelines(self.lines)
 
     def __init__(self, file):
+        self.file = None
+        with open(file, "r", encoding="utf8", newline="") as ff:
+            self.lines = ff.readlines()
+        if not self.lines or not re.match(
+            r"\ufeff?WEBVTT(?:[ \t\r\n]|$)", self.lines[0]
+        ):
+            raise Exception("invalid")
+
+        # Keep the original lines and index only the payload of each cue.
+        self.cues = []
+        start = 0
+        for end in range(len(self.lines) + 1):
+            if end == len(self.lines) or self.lines[end] in ("\n", "\r", "\r\n"):
+                if start and start < end:
+                    self._add_cue(start, end)
+                start = end + 1
         self.file = file
-        with open(file, "r", encoding="utf8") as ff:
-            text = ff.read()
-            lines = text.split("\n")
-            if lines[0] != "WEBVTT":
-                raise Exception("invalid")
-            self.header = lines[:2]
-            self.blocks = lines[2:]
+
+    def _add_cue(self, start, end):
+        # An optional identifier can itself be "STYLE", "REGION" or "NOTE".
+        timing = start if "-->" in self.lines[start] else start + 1
+        if timing + 1 < end and self._timing.match(self.lines[timing]):
+            self.cues.append(range(timing + 1, end))
 
     def __len__(self):
-        return (len(self.blocks) + 1) // 3
+        return len(self.cues)
 
     def save(self, index, k, ts):
-        self.blocks[3 * index + 1] = ts
+        cue = self.cues[index]
+        lines = re.split(r"\r\n?|\n", ts)
+        # An empty line would end the cue early, even if the line count matches.
+        if len(lines) != len(cue) or "" in lines:
+            return
+        for i, text in zip(cue, lines):
+            original = self.lines[i]
+            self.lines[i] = text + original[len(original.rstrip("\r\n")) :]
 
     def load(self):
-        for i in range((len(self.blocks) + 1) // 3):
-            yield self.blocks[3 * i + 1]
+        for cue in self.cues:
+            yield "\n".join(self.lines[i].rstrip("\r\n") for i in cue)
 
 
 class parselrc:
