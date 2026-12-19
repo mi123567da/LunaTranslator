@@ -31,6 +31,8 @@
 
 - **[语音识别](https://docs.lunatranslator.org/zh/sr.html)** 在Windows 10和Windows 11上，可以使用Windows语音识别。
 
+- **[WebVTT 字幕翻译](../README.zh-CN.md)** 翻译多行字幕，保留时间和显示设置。
+
 ## 开源许可
 
 LunaTranslator使用 [GPLv3](../LICENSE) 许可证。
